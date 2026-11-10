@@ -25,7 +25,7 @@ build/
 .idea/
 
 # Data files (large)
-*.mat
+#*.mat
 *.h5
 *.hdf5
 
@@ -54,7 +54,7 @@ laboneq_output/
 laboneq_output/log/
 slicing_code/
 workflows/
-data/
+#data/
 
 # Obsidian
 .obsidian/
