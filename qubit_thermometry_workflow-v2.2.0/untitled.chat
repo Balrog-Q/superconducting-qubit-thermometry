@@ -1,0 +1,62 @@
+{
+  "messages": [
+    {
+      "id": "f69e662c-2783-48fc-a516-96ce2a1b3344",
+      "body": "hi. I have a notebook open here. I need to to help with making it cleaner",
+      "time": 1795205597.8339014,
+      "sender": "29cb7ef649a544d38b5f6e5f45b9c31a",
+      "type": "msg",
+      "raw_time": false,
+      "metadata": {
+        "web_client_id": "8108f06d-8cee-4dab-9909-2ea78c198510",
+        "to_persona": "jupyter-ai-personas::jupyter_ai_acp_client::CodexAcpPersona",
+        "model": {
+          "id": null,
+          "settings": {}
+        },
+        "settings": {}
+      }
+    },
+    {
+      "body": "An error occurred while processing your message.\n\n<details class=\"jp-jai-error-details\">\n<summary>Error details (NotImplementedError: )</summary>\n<pre class=\"jp-jai-error-traceback\">Traceback (most recent call last):\n  File &quot;C:\\jupyter_venv\\.venv\\Lib\\site-packages\\jupyter_ai_persona_manager\\base_persona.py&quot;, line 295, in on_message\n    await self._ensure_prepared()\n  File &quot;C:\\jupyter_venv\\.venv\\Lib\\site-packages\\jupyter_ai_persona_manager\\base_persona.py&quot;, line 271, in _ensure_prepared\n    await self._prepare_task\n  File &quot;C:\\jupyter_venv\\.venv\\Lib\\site-packages\\jupyter_ai_acp_client\\base_acp_persona.py&quot;, line 453, in prepare\n    await self.get_agent_subprocess()\n  File &quot;C:\\jupyter_venv\\.venv\\Lib\\site-packages\\jupyter_ai_acp_client\\base_acp_persona.py&quot;, line 501, in get_agent_subprocess\n    return await self.__class__._subprocess_future\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nNotImplementedError\n</pre>\n</details>",
+      "id": "bf20cf21-162f-4785-b61d-c01746c7cd44",
+      "time": 1795205597.8651557,
+      "sender": "jupyter-ai-personas::jupyter_ai_acp_client::CodexAcpPersona",
+      "type": "msg",
+      "mentions": []
+    }
+  ],
+  "users": {
+    "29cb7ef649a544d38b5f6e5f45b9c31a": {
+      "username": "29cb7ef649a544d38b5f6e5f45b9c31a",
+      "name": "Anonymous Philophrosyne",
+      "display_name": "Anonymous Philophrosyne",
+      "initials": "AP",
+      "avatar_url": null,
+      "color": null,
+      "bot": false
+    },
+    "hidden::jupyter_ai_system": {
+      "username": "hidden::jupyter_ai_system",
+      "name": "System",
+      "display_name": "System",
+      "initials": null,
+      "avatar_url": null,
+      "color": null,
+      "bot": true
+    },
+    "jupyter-ai-personas::jupyter_ai_acp_client::CodexAcpPersona": {
+      "username": "jupyter-ai-personas::jupyter_ai_acp_client::CodexAcpPersona",
+      "name": "Codex",
+      "display_name": "Codex",
+      "initials": null,
+      "avatar_url": "/api/ai/avatars/jupyter-ai-personas%3A%3Ajupyter_ai_acp_client%3A%3ACodexAcpPersona",
+      "color": null,
+      "bot": true
+    }
+  },
+  "attachments": {},
+  "metadata": {
+    "id": "363303b4198f42b585a29f4ea0afa946"
+  }
+}

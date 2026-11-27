@@ -1,0 +1,2027 @@
+Source comparison for cleanup.ipynb
+Cell numbers are one-based and refer to the notebook before or after cleanup as indicated.
+Lines beginning with - were removed. Lines beginning with + were added.
+Saved cell outputs and notebook metadata are excluded.
+
+--- Before, cell 2 (markdown)
++++ After, cell 2 (markdown)
+@@ -1,28 +1,10 @@
+-## Description
+-
+-This is one of four template notebooks that together replace the original
+-monolithic workflow. **This notebook covers Tune-up
+-experiments** for a single qubit using the LabOne Q workflow architecture:
+-
+-1. [Resonator Spectroscopy](#resonator-spectroscopy)
+-2. [Qubit Spectroscopy](#qubit-spectroscopy)
+-3. [Amplitude Rabi](#amplitude-rabi-ge) ([2nd](#amplitude-rabi-ef))
+-4. [Amplitude Rabi Chevron](#amplitude-rabi-chevron-ge) ([2nd](#amplitude-rabi-chevron-ef))
+-5. [Rabi Chevron](#rabi-chevron-ge) ([2nd](#rabi-chevron-ef))
+-6. [Rabi Frequency Calibration](#rabi-frequency-calibration-ge) ([2nd](#rabi-frequency-calibration-ef))
+-7. [T1 Lifetime](#t1-lifetime-ge) ([2nd](#t1-lifetime-ef))
+-8. [Ramsey](#ramsey-ge) ([2nd](#ramsey-ef))
+-9. [Rabi Error Amplification](#rabi-error-amplification-ge) ([2nd](#rabi-error-amplification-ef))
+-10. [DRAG Calibration](#drag-calibration-ge) ([2nd](#drag-calibration-ef))
+-11. [Hahn-Echo](#hahn-echo-ge) ([2nd](#hahn-echo-ef))
+-12. [Readout Optimisation](#readout-optimisation)
+-
+-Run this notebook first for a fresh cooldown/qubit: it builds the `DeviceSetup`
+-and `QPU` from scratch and saves the tuned QPU to disk. The other three
+-template notebooks under `qubit_thermometry/templates/` load that saved QPU
+-and continue from there:
++## Measurement sequence
+ 
+-- Population and temperature measurements (single-shot 0/1, population sweeps).
+-- Fast Flux Drive.
+-- SINIS Calibration, Statistic and Temperature Sweep measurements.
++This notebook tunes and characterizes one flux-tunable transmon. Initialization loads the saved cooldown QPU and connects to the instrument. Experiment sections keep acquisition and parameter updates in separate cells.
+ 
++1. [Spectroscopy](#Spectroscopy)
++2. [Control Pulses](#Control-Pulses) for g–e and e–f
++3. [Readout Optimisation](#readout-optimisation)
++4. [SSRO tune up](#SSRO-tune-up)
++5. [Three Level Population Measurements](#Three-Level-Population-Measurements)
++6. [Fast Flux Drive](#fast-flux-drive)
+
+--- Before, cell 3 (markdown)
++++ After, cell 3 (markdown)
+@@ -1,16 +1,18 @@
+ ## Changelog
+ 
+ All changes must be logged here! Do not make changes to this notebook other than expanding or modifying the standard experiments in a meaningful! All device-specific parameters and measurements have to be done in a different notebook!
+ 
+ Stick to semantic versioning:
+ - **Last Digit**: Fix a bug that does not add any new features and is backwards compatible -> increment last digit by one (e.g. 0.0.4 to 0.0.5)
+ 
+ - **Middle Digit**: Add a new feature while keeping backwards compatibility (older versions can still be executed without any modifications) -> increment middle digit by one and set last digit to 0 (e.g. 1.2.12 to 1.3.0)
+ 
+ - **First Digit**: Make changes that will break older versions, making them incompatible with the new version -> increment first digit by one and set all other digits to 0 (e.g. 3.2.9 to 4.0.0)
+ 
+-**Current Version:** <font color="#008000">**v2.1.0**</font>
++**Current Version:** <font color="#008000">**v2.1.1**</font>
+ 
+ **2026-09-27**, *Kha*: Updating from version v1.7.3, separated specified script for different experiments. Completed tune-up experiment. (v2.0.0)
+ 
+ **2026-10-28**, *Oleg*: Nonused experiments/chapters eliminated. Sections rearranged. Added SSRO tune up and 3lvl population measurements here as it is a part of the general qubit tune up. (v2.1.0)
++
++**2026-11-20**, *Cleanup*: Removed redundant setup and scratch cells, fixed notebook initialization dependencies, and refreshed the measurement sequence. (v2.1.1)
+
+--- Before, cell 5 (code)
++++ After, cell 5 (code)
+@@ -1,5 +1,21 @@
++import os
+ import sys
+ from pathlib import Path
+ 
+-REPO_ROOT = Path("C:/Users/phys-pico-lab/Documents/laboneq_workflow_notebooks/templates/qubit_thermometry_workflow-v2.1.0")
+-sys.path.insert(0, str(REPO_ROOT / "qubit_thermometry" / "src"))
++workflow_dir = "qubit_thermometry_workflow-v2.1.0"
++lab_template_dir = Path(
++    "C:/Users/phys-pico-lab/Documents/laboneq_workflow_notebooks/templates"
++)
++source_candidates = [root / workflow_dir / "src" for root in (
++    Path.cwd(),
++    Path.cwd() / "templates_copy",
++    lab_template_dir,
++)]
++workflow_source = next(
++    (path for path in source_candidates if (path / "qubit_thermometry").is_dir()),
++    None,
++)
++if workflow_source is None:
++    raise FileNotFoundError(f"Cannot locate the workflow package in {source_candidates}")
++if str(workflow_source) not in sys.path:
++    sys.path.insert(0, str(workflow_source))
+
+--- Before, cell 8 (code)
++++ After, cell 8 (code)
+@@ -1,20 +1,15 @@
+ from laboneq.dsl.quantum import QPU
+-from laboneq_applications.qpu_types.tunable_transmon import (
+-    TunableTransmonQubit,
+-    TunableTransmonOperations,
+-)
++from laboneq_applications.qpu_types.tunable_transmon import TunableTransmonOperations
+ 
+ from laboneq_applications.experiments import (
+     resonator_spectroscopy,
+     qubit_spectroscopy,
+     amplitude_rabi,
+     amplitude_fine,
+     ramsey,
+     drag_q_scaling,
+     lifetime_measurement,
+     echo,
+     dispersive_shift,
+-)
+-from laboneq_applications.contrib.experiments import (
+-    amplitude_rabi_chevron,
++    time_traces,
+ )
+
+--- Before, cell 10 (code)
++++ After, cell 10 (code)
+@@ -1,8 +1,9 @@
+ from copy import deepcopy
+ from functools import partial
+ from pprint import pprint
+-import os
+ 
++import attrs
+ import numpy as np
++from scipy.constants import h as h_Plank, k as k_Boltzman
+ import matplotlib.pyplot as plt
+ from uncertainties import unumpy as unp
+
+--- Before, cell 12 (code)
++++ After, cell 12 (code)
+@@ -1,14 +1,11 @@
+-sys.path.insert(
+-    0,
+-    r"C:\Users\phys-pico-lab\Documents\laboneq_workflow_notebooks\templates\qubit_thermometry_workflow-v2.1.0\src"
+-)
+-
+-
+ from qubit_thermometry.helper import setup, qpu_io, data_io
+-from qubit_thermometry.workflow.experiments import rabi_chevron, rabi_frequency_calibration
++from qubit_thermometry.workflow.experiments import rabi_chevron
+ from qubit_thermometry.workflow.analysis import (
+     rabi_chevron as rabi_chevron_analysis,
+-    rabi_frequency_calibration as rabi_frequency_calibration_analysis,
+     dispersive_shift as dispersive_shift_analysis,
+-
+ )
++
++
++def snapshot_parameters(qubit):
++    """Return an independent parameter snapshot keyed by qubit UID."""
++    return {qubit.uid: deepcopy(qubit.parameters)}
+
+--- Before, cell 17 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-qubits  # Check in
+
+--- Before, cell 18 (code)
++++ After, cell 17 (code)
+@@ -1,3 +1,2 @@
+ qpu = qpu_io.load_qpu(r"N:\xld\qubit_thermometry_v2\Kubatkin_S4\COOLDOWN_2026-11-02\Kubatkin_S4_qpu.json")
+ qubits = qpu.quantum_elements
+-qops = qpu.quantum_operations
+
+--- Before, cell 19 (code)
++++ After, cell 18 (code)
+@@ -1,4 +1,6 @@
+ qops = TunableTransmonOperations()
+ qpu = QPU(qubits, quantum_operations=qops)
+ 
++qubit_to_measure = qubits[0]
++
+ tuning_log = []  # short strings appended after each "Update Parameters" cell
+
+--- Before, cell 21 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-qpu.quantum_elements
+
+--- Before, cell 32 (code)
++++ After, cell 30 (code)
+@@ -1,23 +1,22 @@
+ # TODO: Workflow parameters run #
+ #readout_range_out = -20
+ #readout_range_in = -35
+ drive_range = 10
+ readout_amplitude = 0.7
+ readout_resonator_frequency = 5.646e9
+ # ----------------------------- #
+ 
+ n_avg_exponent = 11
+ 
+ freq_range = 10e6
+ n_points = 201
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ # temp_pars.readout_range_out = readout_range_out
+ # temp_pars.readout_range_in = readout_range_in
+ temp_pars.drive_range = drive_range
+ temp_pars.readout_amplitude = readout_amplitude
+ temp_pars.readout_resonator_frequency = readout_resonator_frequency
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+
+--- Before, cell 39 (code)
++++ After, cell 37 (code)
+@@ -1,19 +1,18 @@
+ spectroscopy_length = 5e-6
+ spectroscopy_amplitude = 0.5
+ drive_range = 10
+ readout_amplitude = 0.6
+ readout_length = 2e-6
+ n_avg_exponent = 12
+ 
+ freq_range = 100e6
+ n_points = 101
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubits[0].parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ #temp_pars.resonance_frequency_ge = 4.938e9
+ temp_pars.spectroscopy_length = spectroscopy_length
+ temp_pars.spectroscopy_amplitude = spectroscopy_amplitude
+ temp_pars.readout_amplitude = readout_amplitude
+ temp_pars.readout_length = readout_length
+ temp_pars.drive_range = drive_range
+-temporary_parameters[q.uid] = temp_pars
+
+--- Before, cell 49 (code)
++++ After, cell 47 (code)
+@@ -1,22 +1,19 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_exponent = 11
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 21
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+
+--- Before, cell 52 (code)
++++ After, cell 50 (markdown)
+@@ -1,21 +1,1 @@
+-update_global_parameters = True
+-
+-analysis_workflow_result = workflow_result.tasks["analysis_workflow"]
+-qubit_parameters = analysis_workflow_result.output
+-pprint(qubit_parameters)
+-
+-if update_global_parameters:
+-    qubit_to_measure.parameters = deepcopy(temporary_parameters[qubit_to_measure.uid])
+-
+-amplitude_rabi.update_qpu(qpu, qubit_parameters["new_parameter_values"])
+-if transition == 'ge':
+-    print("\nDrive amplitude pi ge: ", qubit_to_measure.parameters.ge_drive_amplitude_pi)
+-    print("Drive amplitude pi2 ge: ", qubit_to_measure.parameters.ge_drive_amplitude_pi2)
+-elif transition == 'ef':
+-    print("\nDrive amplitude pi ef: ", qubit_to_measure.parameters.ef_drive_amplitude_pi)
+-    print("Drive amplitude pi2 ef: ", qubit_to_measure.parameters.ef_drive_amplitude_pi2)
+-
+-if update_global_parameters:
+-    qpu_io.save_qpu(qpu, qpu_file_path)
+-    log_tuneup('Amplitude Rabi', qubit_parameters)
+-    print('\nUpdated global experiment parameters!\n')
++#### Update Parameters
+
+--- Before, cell 53 (markdown)
++++ After, cell 51 (code)
+@@ -1,1 +1,21 @@
+-#### Update Parameters
++update_global_parameters = True
++
++analysis_workflow_result = workflow_result.tasks["analysis_workflow"]
++qubit_parameters = analysis_workflow_result.output
++pprint(qubit_parameters)
++
++if update_global_parameters:
++    qubit_to_measure.parameters = deepcopy(temporary_parameters[qubit_to_measure.uid])
++
++amplitude_rabi.update_qpu(qpu, qubit_parameters["new_parameter_values"])
++if transition == 'ge':
++    print("\nDrive amplitude pi ge: ", qubit_to_measure.parameters.ge_drive_amplitude_pi)
++    print("Drive amplitude pi2 ge: ", qubit_to_measure.parameters.ge_drive_amplitude_pi2)
++elif transition == 'ef':
++    print("\nDrive amplitude pi ef: ", qubit_to_measure.parameters.ef_drive_amplitude_pi)
++    print("Drive amplitude pi2 ef: ", qubit_to_measure.parameters.ef_drive_amplitude_pi2)
++
++if update_global_parameters:
++    qpu_io.save_qpu(qpu, qpu_file_path)
++    log_tuneup('Amplitude Rabi', qubit_parameters)
++    print('\nUpdated global experiment parameters!\n')
+
+--- Before, cell 63 (code)
++++ After, cell 61 (code)
+@@ -1,16 +1,12 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 11
+ 
+ delay_min = 0
+ delay_max = 60e-6
+ n_delay = 16
+ log_spacing = True
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 68 (code)
++++ After, cell 66 (code)
+@@ -1,4 +1,4 @@
+ reset_delay_length = 350e-6
+-qubits[0].parameters.reset_delay_length = 350e-6
++qubit_to_measure.parameters.reset_delay_length = reset_delay_length
+ # qubits[0].parameters.readout_range_in   = -20
+ # qubits[0].parameters.readout_range_out  = -30
+
+--- Before, cell 69 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-#qubits[0].parameters.readout_amplitude = 0.7
+
+--- Before, cell 72 (code)
++++ After, cell 69 (code)
+@@ -1,37 +1,35 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 13
+ 
+ # TODO: Workflow parameters run #
+ # set these parameters when running readout amp opt before
+ # running tune-up experiments,
+ # readout setting used during the sweep
+ readout_range_out = -15
+ readout_range_in = -35  # -40 TWPA off, -30 TWPA on
+ readout_length = 2e-6
+ readout_integration_length = 2e-6
+ #readout_integration_delay = 270e-9
+ 
+ # length and amplitude are taken from readout_length / readout_amplitude
+ readout_pulse = {
+     'function': 'gaussian_square',
+     'width': readout_length * 0.95,
+ }
+ # ----------------------------- #
+ 
+ # readout amplitude sweep
+ ro_amp_min = 0.1
+ ro_amp_max = 0.9
+ n_ro_amp = 81
+ ro_amp_arr = np.linspace(ro_amp_min, ro_amp_max, n_ro_amp)
+ 
+ # rabi sweep used to benchmark each readout amplitude
+ drive_range = 10
+ amp_min = 0
+ amp_max = 1
+ n_amp = 51
+ drive_amplitudes = np.linspace(amp_min, amp_max, n_amp)
+ 
+ qubit_to_measure = qubits[0]
+
+--- Before, cell 80 (code)
++++ After, cell 77 (code)
+@@ -1,16 +1,12 @@
+-update_global_parameters = False
+-
+ detuning = 0.1e6
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 10
+ 
+ delay_min = 0
+ delay_max = 30e-6
+ n_delay = 101
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 88 (code)
++++ After, cell 85 (code)
+@@ -1,14 +1,10 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 10
+ 
+ x90_max_repetitions = 40
+ x90_repetitions = list(range(2, x90_max_repetitions + 1, 2))
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 95 (code)
++++ After, cell 92 (code)
+@@ -1,14 +1,10 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 9
+ 
+ x180_max_repetitions = 30
+ x180_repetitions = list(range(0, x180_max_repetitions + 1))
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 102 (code)
++++ After, cell 99 (code)
+@@ -1,15 +1,11 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 10
+ 
+ q_min = -0.1
+ q_max = 0.1
+ n_q = 61
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 104 (code)
++++ After, cell 101 (code)
+@@ -1,19 +1,16 @@
+ options = drag_q_scaling.experiment_workflow.options()
+ options.count(2**n_avg_exponent)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition(transition)
+ options.cal_states(transition)
+ 
+-# NOTE: the original g-e cell does not pass `temporary_parameters` here
+-# (unlike its e-f mirror below), so `temp_pars` above has no effect for this
+-# transition. Preserved as-is from the source notebook.
++# This g–e acquisition uses the current QPU parameters.
+ exp_workflow = drag_q_scaling.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     q_scalings=[np.linspace(q_min, q_max, n_q)],
+     options=options,
+-    #temparary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 109 (code)
++++ After, cell 106 (code)
+@@ -1,16 +1,12 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ge')
+ 
+ n_avg_exponent = 13
+ 
+ delay_min = 0
+ delay_max = 50e-6
+ n_delay = 51
+ log_spacing = True
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 117 (code)
++++ After, cell 114 (code)
+@@ -1,24 +1,21 @@
+ #qubits[0].parameters.resonance_frequency_ef = 4.708e9
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ # TODO: Workflow parameters run #
+ drive_length = 70e-9
+ # ----------------------------- #
+ 
+ n_avg_exponent = 13
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 41
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+
+--- Before, cell 131 (code)
++++ After, cell 128 (code)
+@@ -1,16 +1,12 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 13
+ 
+ delay_min = 0
+ delay_max = 2e-6
+ n_delay = 41
+ log_spacing = True
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 138 (code)
++++ After, cell 135 (code)
+@@ -1,18 +1,14 @@
+ #qubits[0].parameters.resonance_frequency_ef = 4.707e9
+ 
+-update_global_parameters = False
+-
+ detuning = 0.5e6
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 12
+ 
+ delay_min = 0
+ delay_max = 2e-6
+ n_delay = 101
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 139 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-#qubits[0].parameters.resonance_frequency_ef
+
+--- Before, cell 147 (code)
++++ After, cell 143 (code)
+@@ -1,14 +1,10 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 12
+ 
+ x180_max_repetitions = 4
+ x180_repetitions = list(range(0, x180_max_repetitions + 1))
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 154 (code)
++++ After, cell 150 (code)
+@@ -1,14 +1,10 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 13
+ 
+ x90_max_repetitions = 6
+ x90_repetitions = list(range(2, x90_max_repetitions + 1, 2))
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 155 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-x90_repetitions
+
+--- Before, cell 162 (code)
++++ After, cell 157 (code)
+@@ -1,15 +1,11 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 13
+ 
+ q_min = -0.3
+ q_max = 0.3
+ n_q = 61
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 170 (code)
++++ After, cell 165 (code)
+@@ -1,16 +1,12 @@
+-update_global_parameters = False
+-
+ transition = setup.set_transition('ef')
+ 
+ n_avg_exponent = 13
+ 
+ delay_min = 0
+ delay_max = 15e-6
+ n_delay = 51
+ log_spacing = True
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 179 (code)
++++ After, cell 174 (code)
+@@ -1,13 +1,12 @@
+ states = 'ge'
+ 
+ n_avg_exponent = 10
+ 
+ freq_range = 8e6
+ n_points = 301
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ #temp_pars.readout_amplitude = 0.8
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+
+--- Before, cell 189 (code)
++++ After, cell 184 (code)
+@@ -1,14 +1,20 @@
+-readout_opt = {
+-    'readout_amplitude': qubit_to_measure.parameters.readout_amplitude,
+-    'readout_length': qubit_to_measure.parameters.readout_length,
+-    'readout_pulse': qubit_to_measure.parameters.readout_pulse,
+-    'readout_integration_length': qubit_to_measure.parameters.readout_integration_length,
+-    'readout_integration_delay': qubit_to_measure.parameters.readout_integration_delay,
+-    'readout_integration_kernels_type': qubit_to_measure.parameters.readout_integration_kernels_type,
+-    'readout_resonator_frequency': qubit_to_measure.parameters.readout_resonator_frequency,
+-    'readout_lo_frequency': qubit_to_measure.parameters.readout_lo_frequency,
+-    'readout_range_out': qubit_to_measure.parameters.readout_range_out,
+-    'readout_range_in': qubit_to_measure.parameters.readout_range_in,
+-    'reset_delay_length': qubit_to_measure.parameters.reset_delay_length,
+-}
++def readout_settings(qubit):
++    parameters = qubit.parameters
++    fields = (
++        "readout_amplitude",
++        "readout_length",
++        "readout_pulse",
++        "readout_integration_length",
++        "readout_integration_delay",
++        "readout_integration_kernels_type",
++        "readout_resonator_frequency",
++        "readout_lo_frequency",
++        "readout_range_out",
++        "readout_range_in",
++        "reset_delay_length",
++    )
++    return {field: getattr(parameters, field) for field in fields}
++
++
++readout_opt = readout_settings(qubit_to_measure)
+ pprint(readout_opt)
+
+--- Before, cell 191 (code)
++++ After, cell 186 (code)
+@@ -1,31 +1,30 @@
+ qubit_to_measure = qubits[0]
+ 
+-#from laboneq_applications.experiments import time_traces
+ 
+ n_avg_exponent = 13
+ 
+ # Configure the workflow
+ options = time_traces.experiment_workflow.options()
+ 
+ options.count(2**n_avg_exponent)
+ options.do_analysis(True)
+ options.close_figures(False)
+ options.update(True)
+ 
+ 
+ temp_pars = deepcopy(qubit_to_measure.parameters)
+ temporary_parameters = {qubit_to_measure.uid: temp_pars}
+ 
+ 
+ # Run RAW time-trace acquisition for g and e
+ exp_workflow = time_traces.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=qubit_to_measure.uid,
+     states=states,
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ 
+ workflow_results = exp_workflow.run()
+ 
+
+--- Before, cell 193 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-qubits[0].parameters
+
+--- Before, cell 195 (code)
++++ After, cell 189 (code)
+@@ -1,13 +1,13 @@
+ from laboneq_applications.experiments import iq_blobs
+ 
+-from qubit_thermometry.helper import data_io, plotting, qpu_io, setup, single_shot, temperature
++from qubit_thermometry.helper import plotting, single_shot, temperature
+ from qubit_thermometry.workflow.analysis import population as population_analysis
+ from qubit_thermometry.workflow.analysis import rabi_population as rabi_population_analysis
+ from qubit_thermometry.workflow.analysis import single_shot as single_shot_analysis
+ from qubit_thermometry.workflow.experiments.population import population_experiment_workflow
+ from qubit_thermometry.workflow.experiments.quick_rabi_population import (
+     quick_rabi_population_experiment_workflow,
+ )
+ from qubit_thermometry.workflow.experiments.rabi_population import (
+     rabi_population_experiment_workflow,
+ )
+
+--- Before, cell 243 (code)
++++ After, cell 237 (code)
+@@ -1,14 +1,2 @@
+-readout_opt = {
+-    "readout_amplitude": qubit_to_measure.parameters.readout_amplitude,
+-    "readout_length": qubit_to_measure.parameters.readout_length,
+-    "readout_pulse": qubit_to_measure.parameters.readout_pulse,
+-    "readout_integration_length": qubit_to_measure.parameters.readout_integration_length,
+-    "readout_integration_delay": qubit_to_measure.parameters.readout_integration_delay,
+-    "readout_integration_kernels_type": qubit_to_measure.parameters.readout_integration_kernels_type,
+-    "readout_resonator_frequency": qubit_to_measure.parameters.readout_resonator_frequency,
+-    "readout_lo_frequency": qubit_to_measure.parameters.readout_lo_frequency,
+-    "readout_range_out": qubit_to_measure.parameters.readout_range_out,
+-    "readout_range_in": qubit_to_measure.parameters.readout_range_in,
+-    "reset_delay_length": qubit_to_measure.parameters.reset_delay_length,
+-}
++readout_opt = readout_settings(qubit_to_measure)
+ pprint(readout_opt)
+
+--- Before, cell 245 (code)
++++ After, cell 239 (code)
+@@ -1,11 +1,9 @@
+-# Needed by the custom population workflows.
++# Shared imports for the custom fast-flux workflows.
+ from laboneq.workflow.tasks import compile_experiment, run_experiment
+ 
+ from laboneq_applications.core import validation
+ from laboneq_applications.experiments.options import BaseExperimentOptions
+ from laboneq_applications.tasks.parameter_updating import (
+     temporary_qpu,
+     temporary_quantum_elements_from_qpu,
+ )
+-
+-from scipy.optimize import fsolve
+
+--- Before, cell 246 (markdown)
++++ Removed
+@@ -1,1 +0,0 @@
+-#### Fit Helpers
+
+--- Before, cell 247 (code)
++++ Removed
+@@ -1,58 +0,0 @@
+-# Old `lib.helpers.fitting_helper.func_osc` / `fit_Rabi` / `normalize_1d_osc`.DS_Store
+-def func_osc(x, freq, phase, amp=1, off=0):
+-    """Old `lib.helpers.fitting_helper.func_osc`, unchanged."""
+-    return amp * np.cos(freq * x + phase) + off
+-
+-
+-def fit_rabi_osc(x, y, freq, phase, amp=None, off=None, plot=False, bounds=None):
+-    """New-structure replacement for the old `fit_Rabi`.
+-
+-    Same maths (scipy `curve_fit` of `func_osc`), snake_case name. The RPM
+-    section fits the *raw* magnitude/phase traces, so this stays a manual fit
+-    instead of the lmfit result of an `analysis_workflow`.
+-    """
+-    p0 = [freq, phase]
+-    if amp is not None:
+-        p0.append(amp)
+-        if off is not None:
+-            p0.append(off)
+-
+-    kwargs = {} if bounds is None else {'bounds': bounds}
+-    popt, pcov = curve_fit(func_osc, x, y, p0=p0, **kwargs)
+-
+-    if plot:
+-        plt.plot(x, y, '.k')
+-        plt.plot(x, func_osc(x, *popt), '-r')
+-        plt.xlabel('Amplitude, a.u.')
+-        plt.ylabel('Signal, a.u.')
+-        plt.show()
+-
+-    return popt, pcov
+-
+-
+-def normalize_1d_osc(osc, offset=None, norm=None):
+-    """Old `lib.helpers.fitting_helper.normalize_1d_osc`, unchanged."""
+-    if offset is None:
+-        offset = np.mean(osc)
+-    if norm is None:
+-        norm = 1 / np.abs(osc.max() - osc.min())
+-
+-    return 2 * (osc - offset) * norm, offset, norm
+-
+-
+-def qrpm_dict_from_results(results):
+-    """New-structure replacement for `get_qrpm_dict_from_list_of_results`.
+-
+-    Takes a list of `rpm_res` dicts (as built in `#### Analysis Plots` of
+-    `### Population Measurement`) and flattens them into one dict of arrays,
+-    with the same keys as the old helper.
+-    """
+-    keys = ['I_max', 'I_min', 'Q_max', 'Q_min',
+-            'mag_max', 'mag_min', 'pha_max', 'pha_min']
+-    out = {}
+-    for key in keys:
+-        for pre_pulse in ['with', 'wo']:
+-            out[f'{key}_{pre_pulse}'] = np.array(
+-                [np.mean(res[pre_pulse][key]) for res in results]
+-            )
+-    return out
+
+--- Before, cell 248 (markdown)
++++ Removed
+@@ -1,1 +0,0 @@
+-#### Temperature Helpers
+
+--- Before, cell 249 (code)
++++ Removed
+@@ -1,56 +0,0 @@
+-# Old `lib.helpers.pop_temp_helper_v2`: populations -> pe/pg -> temperature.
+-# The six population labels of the three-level protocol.
+-pop_label_list = ['x0', 'x1', 'x2', 'y0', 'y1', 'y2']
+-
+-
+-def T_calc(C, f_q):
+-    """Old `T_calc`, unchanged: pe/pg (= C) and f_q in GHz -> temperature in K."""
+-    h = 6.628e-2
+-    k = 1.381
+-    return -(h * f_q / k) / np.log(C)
+-
+-
+-def A_temp(T, A, f_q, anharm):
+-    """Old `A_temp`, unchanged. `f_q` and `anharm` in GHz."""
+-    h = 6.628e-2
+-    k = 1.381
+-    f_g2 = 2 * f_q - anharm
+-    num = 1 - np.exp(-h * f_q / k / T)
+-    denum = 1 - np.exp(-h * f_g2 / k / T)
+-    return A - num / denum
+-
+-
+-def B_temp(T, B, f_q, anharm):
+-    """Old `B_temp`, unchanged."""
+-    h = 6.628e-2
+-    k = 1.381
+-    f_g2 = 2 * f_q - anharm
+-    num = np.exp(-h * f_q / k / T) - np.exp(-h * f_g2 / k / T)
+-    denum = 1 - np.exp(-h * f_q / k / T)
+-    return B - num / denum
+-
+-
+-def C_temp(T, C, f_q, anharm):
+-    """Old `C_temp`, unchanged."""
+-    h = 6.628e-2
+-    k = 1.381
+-    f_g2 = 2 * f_q - anharm
+-    num = np.exp(-h * f_q / k / T) - np.exp(-h * f_g2 / k / T)
+-    denum = 1 - np.exp(-h * f_g2 / k / T)
+-    return C - num / denum
+-
+-
+-def get_qubit_temperature_parameters(qubit):
+-    """`f_q` and `anharm` (both in GHz) of the new qubit parameters.
+-
+-    New-structure replacement for
+-    `f_q = (lo_settings["qb_lo"] + qubit_parameters["qb_freq"]) * 1e-9` and
+-    `anharm = qubit_parameters['qb_anharm'] * 1e-9`: both resonance frequencies
+-    are absolute now, so the anharmonicity is their difference.
+-    """
+-    f_q = qubit.parameters.resonance_frequency_ge * 1e-9
+-    anharm = (
+-        qubit.parameters.resonance_frequency_ge
+-        - qubit.parameters.resonance_frequency_ef
+-    ) * 1e-9
+-    return f_q, anharm
+
+--- Before, cell 250 (code)
++++ Removed
+@@ -1,117 +0,0 @@
+-def get_ABC(pop_proj):
+-    """Old `get_ABC`, unchanged: the nine estimators from projected data."""
+-    x0 = pop_proj['x0']
+-    x1 = pop_proj['x1']
+-    x2 = pop_proj['x2']
+-    y0 = pop_proj['y0']
+-    y1 = pop_proj['y1']
+-    y2 = pop_proj['y2']
+-
+-    result = {}
+-    result['A1'] = (x0 - x1) / (y0 - y1)
+-    result['B1'] = (x2 - y2) / (x0 - x1)
+-    result['C1'] = result['A1'] * result['B1']
+-
+-    result['A2'] = (y0 - x2) / (x0 - y2)
+-    result['B2'] = (x1 - y1) / (y0 - x2)
+-    result['C2'] = result['A2'] * result['B2']
+-
+-    result['A3'] = (y1 - y2) / (x1 - x2)
+-    result['B3'] = (x0 - y0) / (y1 - y2)
+-    result['C3'] = result['A3'] * result['B3']
+-
+-    return result
+-
+-
+-def make_projection(pop_full_results, phase):
+-    """Old `make_projection`, unchanged: rotate and project onto I and Q."""
+-    res_I = {}
+-    res_Q = {}
+-    for k in pop_full_results:
+-        rot = pop_full_results[k] * np.exp(1j * phase)
+-        res_I[k] = rot.real
+-        res_Q[k] = rot.imag
+-
+-    return res_I, res_Q
+-
+-
+-def get_temperature(ABC, f_q, anharm=None, three_levels=False):
+-    """Old `get_temperature`, with `anharm` now optional.
+-
+-    N.B: with `three_levels=False` the simple low-temperature limit is used and
+-    `anharm` is ignored (the old notebook called
+-    `get_temperature(ABC_I, f_q)`, which used to raise a TypeError).
+-    """
+-    if three_levels and anharm is None:
+-        raise ValueError("`anharm` is required when `three_levels=True`.")
+-
+-    def _pick(val, index):
+-        """Scalar for this element, whether `val` is a single scalar
+-        or an array shaped like ABC[k]."""
+-        arr = np.asarray(val)
+-        if arr.ndim == 0:
+-            return arr.item()
+-        return float(arr[index])
+-
+-    result = {}
+-    for k in ABC:
+-        new_k = 'T' + k
+-        if k[0] == 'A':
+-            result[new_k] = T_calc(1 - ABC[k], f_q) * 1e3
+-            solve_fn = A_temp
+-        elif k[0] == 'B':
+-            result[new_k] = T_calc(ABC[k] / (ABC[k] + 1), f_q) * 1e3
+-            solve_fn = B_temp
+-        elif k[0] == 'C':
+-            result[new_k] = T_calc(ABC[k], f_q) * 1e3
+-            solve_fn = C_temp
+-        else:
+-            print('Wrong key in ABC dictionary!')
+-            continue
+-
+-        if three_levels:
+-            for index, x in np.ndenumerate(ABC[k]):
+-                x0 = float(result[new_k][index]) * 1e-3
+-                f_q_i = _pick(f_q, index)
+-                anharm_i = _pick(anharm, index)
+-                root = fsolve(solve_fn, x0, args=(float(x), f_q_i, anharm_i))
+-                result[new_k][index] = float(root[0]) * 1e3
+-                
+-    return result
+-
+-
+-def get_stat(data):
+-    """Old `get_stat`, unchanged: [mean, std, relative error] per key."""
+-    stat = {}
+-    for k in data:
+-        arr = np.asarray(data[k], dtype=float)
+-        M = np.nanmean(arr)
+-        V = np.sqrt(np.var(arr, ddof=1))
+-        stat[k] = np.array([M, V, V / M], dtype=float)
+-        if stat[k].shape != (3,):
+-            raise RuntimeError(f"Unexpected stat shape for key {k!r}: "
+-                               f"{stat[k].shape}, data shape was {arr.shape}")
+-    return stat
+-
+-
+-def get_stat_nan(data):
+-    """Old `get_stat_nan`, unchanged: same as `get_stat` but nan-aware."""
+-    stat = {}
+-    for k in data:
+-        M = np.nanmean(data[k])
+-        V = np.sqrt(np.nanvar(data[k], ddof=1))
+-        stat[k] = np.array([M, V, V / M])
+-    return stat
+-
+-
+-def make_all_temperatures(pop_full_results, f_q, anharm, phase=0,
+-                          three_levels=True):
+-    """Old `make_all_temperatures`, unchanged."""
+-    proj_I, proj_Q = make_projection(pop_full_results, phase)
+-
+-    ABC_I = get_ABC(proj_I)
+-    ABC_Q = get_ABC(proj_Q)
+-
+-    TABC_I = get_temperature(ABC_I, f_q, anharm, three_levels=three_levels)
+-    TABC_Q = get_temperature(ABC_Q, f_q, anharm, three_levels=three_levels)
+-    return TABC_I, TABC_Q
+
+--- Before, cell 251 (code)
++++ Removed
+@@ -1,73 +0,0 @@
+-# Old `get_diff` / `get_axes_and_rotate` / `get_ABC_parallel` / `get_C_from_ABC`:
+-# the 'parallel' way of processing the data (rotation per difference vector).
+-def get_diff(pop_proj):
+-    """Old `get_diff`, unchanged."""
+-    x0 = pop_proj['x0']
+-    x1 = pop_proj['x1']
+-    x2 = pop_proj['x2']
+-    y0 = pop_proj['y0']
+-    y1 = pop_proj['y1']
+-    y2 = pop_proj['y2']
+-    diff_dict = {}
+-    # parallel to ge, index 1
+-    diff_dict['x0x1'] = x0 - x1  # order1, mid
+-    diff_dict['y0y1'] = y0 - y1  # order1, max
+-    diff_dict['x2y2'] = x2 - y2  # order0, min
+-
+-    # parallel to gf, index 2
+-    diff_dict['y0x2'] = y0 - x2  # order1, mid
+-    diff_dict['x0y2'] = x0 - y2  # order1, max
+-    diff_dict['x1y1'] = x1 - y1  # order0, min
+-
+-    # parallel to ef, index 3
+-    diff_dict['y1y2'] = y1 - y2  # order1, mid
+-    diff_dict['x1x2'] = x1 - x2  # order1, max
+-    diff_dict['x0y0'] = x0 - y0  # order0, min
+-    return diff_dict
+-
+-
+-def get_axes_and_rotate(D1, D2, D3):
+-    """Old `get_axes_and_rotate`, unchanged."""
+-    Angle1 = np.angle(D1)
+-    Angle2 = np.angle(D2)
+-    angle = (Angle1 + Angle2) / 2
+-    D1_rot = D1 * np.exp(-1j * angle)
+-    D2_rot = D2 * np.exp(-1j * angle)
+-    D3_rot = D3 * np.exp(-1j * angle)
+-
+-    A = D1_rot.real / D2_rot.real
+-    B = D3_rot.real / D1_rot.real
+-    C = D3_rot.real / D2_rot.real
+-
+-    return A, B, C
+-
+-
+-def get_ABC_parallel(pop_full_results):
+-    """Old `get_ABC_parallel`, unchanged."""
+-    diff_dict = get_diff(pop_full_results)
+-
+-    result = {}
+-    result['A1'], result['B1'], result['C1'] = get_axes_and_rotate(
+-        diff_dict['x0x1'], diff_dict['y0y1'], diff_dict['x2y2']
+-    )
+-    result['A2'], result['B2'], result['C2'] = get_axes_and_rotate(
+-        diff_dict['y0x2'], diff_dict['x0y2'], diff_dict['x1y1']
+-    )
+-    result['A3'], result['B3'], result['C3'] = get_axes_and_rotate(
+-        diff_dict['y1y2'], diff_dict['x1x2'], diff_dict['x0y0']
+-    )
+-    return result
+-
+-
+-def get_C_from_ABC(ABC_dict):
+-    """Old `get_C_from_ABC`, unchanged: every estimator expressed as pe/pg."""
+-    CCC_dict = {}
+-    for k in ABC_dict:
+-        kn = 'C' + k
+-        if 'A' in k:
+-            CCC_dict[kn] = 1 - ABC_dict[k]
+-        elif 'B' in k:
+-            CCC_dict[kn] = ABC_dict[k] / (1 + ABC_dict[k])
+-        else:
+-            CCC_dict[kn] = ABC_dict[k]
+-    return CCC_dict
+
+--- Before, cell 252 (code)
++++ Removed
+@@ -1,82 +0,0 @@
+-# Old `make_rotation_temperature` / `make_optimal_temperature` /
+-# `find_optimal_temperature`: projection-phase optimization.
+-def make_rotation_temperature(data, phase_arr, f_q, anharm, three_levels=True):
+-    """Old `make_rotation_temperature`, unchanged."""
+-    STAT_I = {}
+-    STAT_Q = {}
+-
+-    for i in range(len(phase_arr)):
+-        proj_I, proj_Q = make_projection(data, phase_arr[i])
+-
+-        ABC_I = get_ABC(proj_I)
+-        ABC_Q = get_ABC(proj_Q)
+-
+-        TABC_I = get_temperature(ABC_I, f_q, anharm, three_levels=three_levels)
+-        TABC_Q = get_temperature(ABC_Q, f_q, anharm, three_levels=three_levels)
+-
+-        stat_TABC_I = get_stat(TABC_I)
+-        stat_TABC_Q = get_stat(TABC_Q)
+-        for k in stat_TABC_I:
+-            if i == 0:
+-                STAT_I[k] = [stat_TABC_I[k]]
+-                STAT_Q[k] = [stat_TABC_Q[k]]
+-            else:
+-                STAT_I[k].append(stat_TABC_I[k])
+-                STAT_Q[k].append(stat_TABC_Q[k])
+-
+-    for k in stat_TABC_I:
+-        STAT_I[k] = np.array(STAT_I[k])
+-        STAT_Q[k] = np.array(STAT_Q[k])
+-
+-    return STAT_I, STAT_Q
+-
+-
+-def make_optimal_temperature(data, phase_arr, f_q, anharm, skip=(),
+-                             info_type='rel_err', three_levels=True):
+-    """Old `make_optimal_temperature`, unchanged."""
+-    STAT_I, STAT_Q = make_rotation_temperature(
+-        data, phase_arr, f_q, anharm, three_levels=three_levels
+-    )
+-
+-    optimal_method = {'rel_err': 1000, 'phase': 0, 'ph_p': 0,
+-                      'method': '0', 'axes': '0'}
+-    it = {'mean': 0, 'error': 1, 'rel_err': 2}[info_type]
+-
+-    for k in STAT_I:
+-        if k in skip:
+-            continue
+-        rel_Q = np.nanmin(STAT_Q[k][:, it])
+-        ph_p_Q = np.nanargmin(STAT_Q[k][:, it])
+-        rel_I = np.nanmin(STAT_I[k][:, it])
+-        ph_p_I = np.nanargmin(STAT_I[k][:, it])
+-
+-        if (rel_I or ph_p_Q) < optimal_method['rel_err']:
+-            optimal_method['method'] = k
+-            if abs(phase_arr[ph_p_Q]) < abs(phase_arr[ph_p_I]):
+-                optimal_method['rel_err'] = rel_Q
+-                optimal_method['phase'] = phase_arr[ph_p_Q]
+-                optimal_method['ph_p'] = ph_p_Q
+-                optimal_method['axes'] = 'Q'
+-            else:
+-                optimal_method['rel_err'] = rel_I
+-                optimal_method['phase'] = phase_arr[ph_p_I]
+-                optimal_method['ph_p'] = ph_p_I
+-                optimal_method['axes'] = 'I'
+-    return optimal_method
+-
+-
+-def find_optimal_temperature(pop_full_results, optimal_method, f_q, anharm,
+-                             three_levels=True):
+-    """Old `find_optimal_temperature`, unchanged."""
+-    proj_I, proj_Q = make_projection(pop_full_results, optimal_method['phase'])
+-
+-    if optimal_method['axes'] == 'I':
+-        ABC = get_ABC(proj_I)
+-    elif optimal_method['axes'] == 'Q':
+-        ABC = get_ABC(proj_Q)
+-    else:
+-        print('Wrong axe in optimal_parameters!')
+-        return None
+-
+-    TABC = get_temperature(ABC, f_q, anharm, three_levels=three_levels)
+-    return TABC[optimal_method['method']]
+
+--- Before, cell 253 (code)
++++ Removed
+@@ -1,126 +0,0 @@
+-# Old `plot_temperatures` / `plot_temp_single` / `plot_stat` /
+-# `plot_rotation_stat`.
+-_TEMP_COLOR_CYCLE = ['red', 'orange', 'gold', 'green', 'limegreen', 'cyan',
+-                     'blue', 'darkviolet', 'magenta']
+-
+-
+-def plot_temperatures(TABC_I, TABC_Q, skip=(), xlim=None, ylim=None):
+-    """Old `plot_temperatures`, unchanged (returns the figure now)."""
+-    fig, ax = plt.subplots(2, 1, sharex=True, figsize=(10, 8))
+-
+-    ax[0].set_prop_cycle(color=_TEMP_COLOR_CYCLE)
+-    ax[1].set_prop_cycle(color=_TEMP_COLOR_CYCLE)
+-
+-    fig.supxlabel('Point number')
+-    fig.supylabel('Effective temperature, mK')
+-
+-    ax[0].set_title('I component')
+-    ax[1].set_title('Q component')
+-
+-    for k in TABC_I:
+-        if k in skip:
+-            continue
+-        ax[0].plot(TABC_I[k], 'o-', label=k)
+-    ax[0].legend()
+-
+-    for k in TABC_Q:
+-        if k in skip:
+-            continue
+-        ax[1].plot(TABC_Q[k], 'o-', label=k)
+-    ax[1].legend()
+-
+-    if xlim is not None:
+-        ax[0].set_xlim(xlim)
+-        ax[1].set_xlim(xlim)
+-    if ylim is not None:
+-        ax[0].set_ylim(ylim)
+-        ax[1].set_ylim(ylim)
+-
+-    return fig, ax
+-
+-
+-def plot_temp_single(TABC, skip=(), xlim=None, ylim=None, xdata=None,
+-                     xlabel='Point Number'):
+-    """Old `plot_temp_single`, unchanged."""
+-    if xdata is not None:
+-        assert len(xdata) == len(TABC[next(iter(TABC))]), \
+-            'Provide xdata array of proper length!'
+-    fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+-
+-    ax.set_prop_cycle(color=_TEMP_COLOR_CYCLE)
+-
+-    fig.supxlabel(xlabel)
+-    fig.supylabel('Effective temperature, mK')
+-
+-    for k in TABC:
+-        if k in skip:
+-            continue
+-        if xdata is None:
+-            ax.plot(TABC[k], 'o-', label=k)
+-        else:
+-            ax.plot(xdata, TABC[k], 'o-', label=k)
+-    ax.legend()
+-
+-    if xlim is not None:
+-        ax.set_xlim(xlim)
+-    if ylim is not None:
+-        ax.set_ylim(ylim)
+-
+-    return fig, ax
+-
+-
+-def plot_stat(STAT_I, STAT_Q):
+-    labels = list(STAT_I.keys())
+-
+-    I_mean = [np.mean(STAT_I[k][0]) for k in labels]
+-    Q_mean = [np.mean(STAT_Q[k][0]) for k in labels]
+-    I_err  = [np.std(STAT_I[k][0])  for k in labels]
+-    Q_err  = [np.std(STAT_Q[k][0])  for k in labels]
+-
+-    fig, ax = plt.subplots(1, 2, sharex=True, figsize=(10, 8))
+-    fig.supylabel('Effective temperature, mK')
+-
+-    ax[0].set_title('I component')
+-    ax[1].set_title('Q component')
+-
+-    ax[0].bar(labels, I_mean)
+-    ax[0].errorbar(labels, I_mean, yerr=I_err, fmt='o', color='r')
+-
+-    ax[1].bar(labels, Q_mean)
+-    ax[1].errorbar(labels, Q_mean, yerr=Q_err, fmt='o', color='r')
+-
+-    return fig, ax
+-
+-
+-def plot_rotation_stat(phase_arr, STAT_I, STAT_Q, info_type='rel_err'):
+-    """Old `plot_rotation_stat`, unchanged (3x3 grid of the estimators).
+-
+-    This also replaces the three hand-written 3x3 plotting cells of the old
+-    notebook (cells 390-392), which only differed in `info_type`
+-    ('mean' / 'error' / 'rel_err').
+-    """
+-    it, title, ylabel = {
+-        'mean': (0, 'Mean of effective temperature vs. phase rotation',
+-                 'Effective temperature, mK'),
+-        'error': (1, 'Absolute errors for effective temperature vs. phase rotation',
+-                  'Absolute error'),
+-        'rel_err': (2, 'Relative errors for effective temperature vs. phase rotation',
+-                    'Relative error'),
+-    }[info_type]
+-
+-    fig, ax = plt.subplots(3, 3, sharex=True, figsize=(10, 8))
+-
+-    fig.suptitle(title, fontsize=16)
+-    fig.supylabel(ylabel)
+-    fig.supxlabel('Phase')
+-
+-    for row, letter in enumerate(['A', 'B', 'C']):
+-        for col, index in enumerate(['1', '2', '3']):
+-            k = f'T{letter}{index}'
+-            ax[row, col].plot(phase_arr, STAT_I[k][:, it], label='I')
+-            ax[row, col].plot(phase_arr, STAT_Q[k][:, it], label='Q')
+-            ax[row, col].set_title(f'{letter}{index}')
+-
+-    fig.legend(*ax[0, 0].get_legend_handles_labels())
+-
+-    return fig, ax
+
+--- Before, cell 275 (code)
++++ After, cell 261 (code)
+@@ -1,8 +1,6 @@
+ t1_delay_min = 0.0
+ t1_delay_max = 30e-6
+ n_t1_delay = 11
+ t1_delays = [setup.log_sweep_help(t1_delay_min, t1_delay_max, n_t1_delay)]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+
+--- Before, cell 276 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-t1_delays
+
+--- Before, cell 285 (code)
++++ After, cell 270 (code)
+@@ -1,12 +1,2 @@
+ from laboneq.simple import *
+-# Needed by the custom population workflows.
+-from laboneq.workflow.tasks import compile_experiment, run_experiment
+-
+-from laboneq_applications.core import validation
+-from laboneq_applications.experiments.options import BaseExperimentOptions
+-from laboneq_applications.tasks.parameter_updating import (
+-    temporary_qpu,
+-    temporary_quantum_elements_from_qpu,
+-)
+-
+-from scipy.optimize import fsolve
++from qubit_thermometry.workflow.experiments.population import POPULATION_SEQUENCES
+
+--- Before, cell 286 (code)
++++ Removed
+@@ -1,145 +0,0 @@
+-# Old `make_exp_population_full` / `make_exp_population_prepulse`
+-# (lib/helpers/meas_helper_mod.py) + `create_exp_population_full`
+-# (lib/helpers/create_meas_helper.py).
+-
+-# The six sequences of the three-level protocol, as lists of pi-pulse
+-# transitions played before the readout:
+-#   x0: -                 (thermal state)
+-#   x1: X_ge
+-#   x2: X_ge, X_ef
+-#   y0: X_ef
+-#   y1: X_ef, X_ge
+-#   y2: X_ef, X_ge, X_ef
+-POPULATION_SEQUENCES = {
+-    'x0': (),
+-    'x1': ('ge',),
+-    'x2': ('ge', 'ef'),
+-    'y0': ('ef',),
+-    'y1': ('ef', 'ge'),
+-    'y2': ('ef', 'ge', 'ef'),
+-}
+-
+-
+-@workflow.workflow_options
+-class PopulationWorkflowOptions:
+-    """Options for the population-measurement workflows.
+-
+-    There is no analysis workflow for these experiments, so only the options of
+-    the `create_experiment` task (`count`, `averaging_mode`, ...) are relevant.
+-    """
+-
+-
+-@workflow.task
+-@dsl.qubit_experiment
+-def create_population_experiment(
+-    qpu,
+-    qubit,
+-    prepulse_amplitudes=None,
+-    options: BaseExperimentOptions | None = None,
+-):
+-    """Create the three-level population experiment.
+-
+-    Arguments:
+-        qpu: The QPU consisting of the qubits and quantum operations.
+-        qubit: The qubit to run the experiment on.
+-        prepulse_amplitudes: If not None, a ge drive pulse with these amplitudes
+-            is played in front of every sequence and swept in real time
+-            (old `make_exp_population_prepulse`). If None, the plain
+-            six-sequence experiment is created (old `make_exp_population_full`).
+-        options: `BaseExperimentOptions`. The defaults (`AveragingMode.CYCLIC`,
+-            `AcquisitionType.INTEGRATION`) are what the old experiment used.
+-    """
+-    opts = BaseExperimentOptions() if options is None else options
+-    if prepulse_amplitudes is None:
+-        qubit = validation.validate_and_convert_single_qubit_sweeps(qubit)
+-    else:
+-        qubit, prepulse_amplitudes = (
+-            validation.validate_and_convert_single_qubit_sweeps(
+-                qubit, prepulse_amplitudes
+-            )
+-        )
+-
+-    max_measure_section_length = qpu.measure_section_length([qubit])
+-    qop = qpu.quantum_operations
+-
+-    def _sequences(prepulse_amplitude=None):
+-        for label, transitions in POPULATION_SEQUENCES.items():
+-            with dsl.section(name=f'main_{label}',
+-                             alignment=SectionAlignment.RIGHT):
+-                if prepulse_amplitude is not None or transitions:
+-                    with dsl.section(name=f'drive_{label}',
+-                                     alignment=SectionAlignment.RIGHT):
+-                        if prepulse_amplitude is not None:
+-                            sec = qop.x180(qubit, transition='ge',
+-                                           amplitude=prepulse_amplitude)
+-                            sec.alignment = SectionAlignment.RIGHT
+-                        for transition in transitions:
+-                            sec = qop.x180(qubit, transition=transition)
+-                            sec.alignment = SectionAlignment.RIGHT
+-                with dsl.section(name=f'measure_{label}',
+-                                 alignment=SectionAlignment.LEFT):
+-                    sec = qop.measure(
+-                        qubit,
+-                        dsl.handles.result_handle(qubit.uid, suffix=label),
+-                    )
+-                    sec.length = max_measure_section_length
+-                    qop.passive_reset(qubit)
+-
+-    with dsl.acquire_loop_rt(
+-        count=opts.count,
+-        averaging_mode=opts.averaging_mode,
+-        acquisition_type=opts.acquisition_type,
+-        repetition_mode=opts.repetition_mode,
+-        repetition_time=opts.repetition_time,
+-        reset_oscillator_phase=opts.reset_oscillator_phase,
+-    ):
+-        if prepulse_amplitudes is None:
+-            _sequences()
+-        else:
+-            with dsl.sweep(
+-                name=f'prepulse_amplitude_sweep_{qubit.uid}',
+-                parameter=SweepParameter(
+-                    f'prepulse_amplitude_{qubit.uid}', prepulse_amplitudes
+-                ),
+-            ) as prepulse_amplitude:
+-                _sequences(prepulse_amplitude)
+-
+-
+-@workflow.workflow(name='population')
+-def population_experiment_workflow(
+-    session,
+-    qpu,
+-    qubit,
+-    prepulse_amplitudes=None,
+-    temporary_parameters=None,
+-    options: PopulationWorkflowOptions | None = None,
+-):
+-    """The three-level population measurement workflow.
+-
+-    Replaces the old
+-    `create_exp_population_full(x180, x180_ef, readout_opt, n_average)` +
+-    `my_session.compile()` + `my_session.run()` and, with
+-    `prepulse_amplitudes`, `make_exp_population_prepulse(pulse_sweep, ...)`.
+-    """
+-    temp_qpu = temporary_qpu(qpu, temporary_parameters)
+-    qubit = temporary_quantum_elements_from_qpu(temp_qpu, qubit)
+-    exp = create_population_experiment(
+-        temp_qpu,
+-        qubit,
+-        prepulse_amplitudes=prepulse_amplitudes,
+-    )
+-    compiled_exp = compile_experiment(session, exp)
+-    result = run_experiment(session, compiled_exp)
+-    workflow.return_(result)
+-
+-
+-def collect_population_from_result(result, qubit_uid, labels=pop_label_list):
+-    """The six population traces of a population workflow result.
+-
+-    New-structure replacement for
+-    `results_population_full.get_data('x0_readout')` etc.
+-    """
+-    return {
+-        label: result[dsl.handles.result_handle(qubit_uid, suffix=label)].data
+-        for label in labels
+-    }
+
+--- Before, cell 305 (code)
++++ After, cell 289 (code)
+@@ -1,40 +1,38 @@
+ qubit_to_measure = qubits[0]
+ 
+ # baseline flux/th_res oscillator frequency (old qubit_parameters["th_res_freq"])
+ flux_oscillator_frequency = 0.0
+ 
+ n_avg_exponent = 10
+ 
+ flux_amp_min = -0.5
+ flux_amp_max = 0.5
+ n_flux_amp = 51
+ flux_amplitudes = np.linspace(flux_amp_min, flux_amp_max, n_flux_amp)
+ 
+ # delay after the x180 pulse, before readout (old delay_time)
+ delay_time = 100e-9
+ pi_pulse_buffer_time = 100e-9
+ 
+ # detuning sweep of the qubit drive relative to resonance_frequency_ge.
+ # old: detuning_sweep = np.linspace(0, 2000, 321)*1e6, extended beyond one
+ # LO's bandwidth with an LO-hopping workaround (lo_shift_step/N_shift), which
+ # has been dropped here for simplicity -- the maximum reachable detuning is
+ # therefore limited to the drive oscillator's usable bandwidth around
+ # drive_lo_frequency (a few hundred MHz), smaller than the old sweep range.
+ detuning_min = -250e6
+ detuning_max = 50e6
+ n_detuning = 151
+ detuning_sweep = np.linspace(detuning_min, detuning_max, n_detuning)
+ 
+ flux_pulse = pulse_library.gaussian_square(
+     uid='flux_pulse', length=2e-6, width=1.8e-6, amplitude=1, can_compress=True
+ )
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+ 
+ print('Flux pulse:            ', flux_pulse)
+ print('Delay after x180:      ', delay_time)
+ print('Detuning sweep:        ', detuning_sweep[0] * 1e-6, '...',
+       detuning_sweep[-1] * 1e-6, 'MHz')
+ print('Number of averages:    ', 2**n_avg_exponent)
+
+--- Before, cell 308 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-#flux_freq_results_arr = np.array(flux_freq_results_list)
+
+--- Before, cell 310 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-#flux_freq_results_arr
+
+--- Before, cell 326 (markdown)
++++ After, cell 308 (markdown)
+@@ -1,1 +1,1 @@
+-## Decay with Differnt Flux Detuning
++## Decay at Different Flux Detunings (±0.25 amplitude)
+
+--- Before, cell 333 (code)
++++ After, cell 315 (code)
+@@ -1,3 +1,2 @@
+ from scipy.optimize import curve_fit
+ from scipy.stats import norm
+-import attrs
+
+--- Before, cell 347 (markdown)
++++ After, cell 329 (markdown)
+@@ -1,1 +1,1 @@
+-## Decay with Differnt Flux Detuning
++## Decay at Different Flux Detunings (±0.5 amplitude)
+
+--- Before, cell 371 (code)
++++ After, cell 353 (code)
+@@ -1,39 +1,38 @@
+ update_global_parameters = False
+ 
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_exponent = 15
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 31
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+ 
+ options = amplitude_rabi.experiment_workflow.options()
+ options.count(2**n_avg_exponent)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition('ge')
+ options.cal_states('ge')
+ 
+ exp_workflow = amplitude_rabi.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     amplitudes=[np.linspace(amp_min, amp_max, n_amp)],
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 390 (code)
++++ After, cell 372 (code)
+@@ -1,37 +1,36 @@
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_rabi = 13
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 31
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+ 
+ options = amplitude_rabi.experiment_workflow.options()
+ options.count(2**n_avg_rabi)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition('ge')
+ options.cal_states('ge')
+ 
+ exp_workflow = amplitude_rabi.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     amplitudes=[np.linspace(amp_min, amp_max, n_amp)],
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 397 (code)
++++ After, cell 379 (code)
+@@ -1,37 +1,36 @@
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_rabi = 13
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 31
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+ 
+ options = amplitude_rabi.experiment_workflow.options()
+ options.count(2**n_avg_rabi)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition('ge')
+ options.cal_states('ge')
+ 
+ exp_workflow = amplitude_rabi.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     amplitudes=[np.linspace(amp_min, amp_max, n_amp)],
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 407 (code)
++++ After, cell 389 (code)
+@@ -1,51 +1,49 @@
+ qubit_to_measure = qubits[0]
+ 
+ # baseline flux/th_res oscillator frequency (old qubit_parameters["th_res_freq"])
+ flux_oscillator_frequency = 0.0
+ 
+ n_avg_exponent = 9
+ 
+ flux_amp_min = -0.6
+ flux_amp_max = 0.6
+ n_flux_amp = 31
+ flux_amplitudes = np.linspace(flux_amp_min, flux_amp_max, n_flux_amp)
+ 
+ # delay after the x180 pulse, before readout (old delay_time)
+ delay_time = 50e-9 #100 deafult
+ pi_pulse_buffer_time = 100e-9 #100deafult
+ 
+ 
+ detuning_min = 30e6
+ detuning_max = -500e6
+ n_detuning = 53*4+1
+ 
+ 
+ #k = 1220
+ #a = 0.0
+ k1=1270
+ a1=0.009
+ k = k1
+ a = a1
+ detuning_window = 80e6  # +/- 80 MHz
+ 
+ # Predicted qubit line for each flux amplitude
+ predicted_detunings = -k * (flux_amplitudes - a)**2 * 1e6
+ 
+ 
+ 
+ 
+ detuning_sweep = np.linspace(detuning_min, detuning_max, n_detuning)
+ 
+ flux_pulse = pulse_library.gaussian_square(
+     uid='flux_pulse', length=2e-6, width=1.8e-6, amplitude=1, can_compress=True
+ )
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
++temporary_parameters = snapshot_parameters(qubit_to_measure)
+ 
+ print('Flux pulse:            ', flux_pulse)
+ print('Delay after x180:      ', delay_time)
+ print('Predicted detuning sweep:        ', predicted_detunings[0] * 1e-6, '...',
+       predicted_detunings[-1] * 1e-6, 'MHz')
+ print('Number of averages:    ', 2**n_avg_exponent)
+
+--- Before, cell 422 (code)
++++ After, cell 404 (code)
+@@ -1,39 +1,38 @@
+ update_global_parameters = False
+ 
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_rabi = 13
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 31
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+ 
+ options = amplitude_rabi.experiment_workflow.options()
+ options.count(2**n_avg_rabi)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition('ge')
+ options.cal_states('ge')
+ 
+ exp_workflow = amplitude_rabi.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     amplitudes=[np.linspace(amp_min, amp_max, n_amp)],
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 429 (code)
++++ After, cell 411 (code)
+@@ -1,39 +1,38 @@
+ update_global_parameters = False
+ 
+ transition = setup.set_transition('ge')
+ 
+ drive_length = 80e-9
+ # ----------------------------- #
+ 
+ n_avg_rabi = 13
+ 
+ amp_min = 0
+ amp_max = 1
+ n_amp = 31
+ 
+ qubit_to_measure = qubits[0]
+ 
+-temporary_parameters = {}
+-temp_pars = deepcopy(qubit_to_measure.parameters)
++temporary_parameters = snapshot_parameters(qubit_to_measure)
++temp_pars = temporary_parameters[qubit_to_measure.uid]
+ if transition == 'ge':
+     temp_pars.ge_drive_length = drive_length
+ elif transition == 'ef':
+     temp_pars.ef_drive_length = drive_length
+-temporary_parameters[qubit_to_measure.uid] = temp_pars
+ 
+ options = amplitude_rabi.experiment_workflow.options()
+ options.count(2**n_avg_rabi)
+ options.close_figures(False)  # Plot figures
+ 
+ options.transition('ge')
+ options.cal_states('ge')
+ 
+ exp_workflow = amplitude_rabi.experiment_workflow(
+     session=session,
+     qpu=qpu,
+     qubits=[qubit_to_measure.uid],
+     amplitudes=[np.linspace(amp_min, amp_max, n_amp)],
+     options=options,
+     temporary_parameters=temporary_parameters,
+ )
+ workflow_result = exp_workflow.run()
+
+--- Before, cell 450 (code)
++++ After, cell 432 (code)
+@@ -1,39 +1,37 @@
+ qubit_to_measure = qubits[0]
+ 
+ # Frequency sweep parameters
+ freq_min = -600
+ freq_max = -500
+ n_freq = 101
+ 
+ k1=1270
+ a1=0.009
+ # Parameters of the quadratic frequency relationship
+ #k = k1  # Your calibration coefficient
+ #a = a1  # Your calibration offset
+ 
+ freq_sweep = np.linspace(freq_min, freq_max, n_freq)
+ 
+ # Convert frequency sweep into flux amplitude
+ flux_amp_sweep = a1 + np.sqrt(-freq_sweep / k1)
+ 
+ 
+ flux_pulse = pulse_library.gaussian_square(
+     uid='flux_pulse', length=1400e-9, amplitude=1, can_compress=True
+ )
+ 
+ temp_pars = deepcopy(qubit_to_measure.parameters)
+ 
+ temporary_parameters = {
+     qubit_to_measure.uid: temp_pars
+ }
+ options = fast_flux_iq_experiment_workflow.options()
+ 
+ n_shots = 2**15
+ #delay_time = 100e-9
+ delay_time = 0
+ 
+ print('Flux amplitude sweep:', flux_amp_sweep[0], '...', flux_amp_sweep[-1])
+ print('Frequency sweep:', freq_min, '...', freq_max)
+-print('Number of averages:  ', 2**n_avg_exponent)
+-
+-
++print('Number of averages:  ', n_shots)
+
+--- Before, cell 467 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-#what else to import
+
+--- Before, cell 468 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-import attrs
+
+--- Before, cell 469 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-import time
+
+--- Before, cell 470 (code)
++++ Removed
+@@ -1,3 +0,0 @@
+-from scipy.io import savemat
+-from scipy.io import loadmat
+-from datetime import datetime
+
+--- Before, cell 471 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-from scipy.constants import h, k
+
+--- Before, cell 472 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-h_Plank = h
+
+--- Before, cell 473 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-k_Boltzman = k
+
+--- Before, cell 474 (code)
++++ Removed
+@@ -1,14 +0,0 @@
+-readout_opt = {
+-    'readout_amplitude': qubit_to_measure.parameters.readout_amplitude,
+-    'readout_length': qubit_to_measure.parameters.readout_length,
+-    'readout_pulse': qubit_to_measure.parameters.readout_pulse,
+-    'readout_integration_length': qubit_to_measure.parameters.readout_integration_length,
+-    'readout_integration_delay': qubit_to_measure.parameters.readout_integration_delay,
+-    'readout_integration_kernels_type': qubit_to_measure.parameters.readout_integration_kernels_type,
+-    'readout_resonator_frequency': qubit_to_measure.parameters.readout_resonator_frequency,
+-    'readout_lo_frequency': qubit_to_measure.parameters.readout_lo_frequency,
+-    'readout_range_out': qubit_to_measure.parameters.readout_range_out,
+-    'readout_range_in': qubit_to_measure.parameters.readout_range_in,
+-    'reset_delay_length': qubit_to_measure.parameters.reset_delay_length,
+-}
+-pprint(readout_opt)
+
+--- Before, cell 475 (code)
++++ Removed
+@@ -1,2 +0,0 @@
+-from laboneq_applications.experiments import time_traces
+-
+
+--- Before, cell 476 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-from laboneq.analysis.fitting import exponential_decay
+
+--- Before, cell 477 (code)
++++ Removed
+@@ -1,1 +0,0 @@
+-
